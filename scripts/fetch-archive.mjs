@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, rename, stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { archive, archiveInventory, archiveItem, capturePattern, sources } from './sources.mjs';
+import { accessibilityName, archive, archiveInventory, archiveItem, capturePattern, sources } from './sources.mjs';
 
 function curl(args, config = '') {
   return new Promise((resolve, reject) => {
@@ -35,8 +35,11 @@ async function fetchSource(source) {
   }
   const inventory = JSON.parse(await readFile(metadataPart, 'utf8'));
   const pattern = capturePattern(source);
-  const assets = inventory.files.filter(({ name }) => pattern.test(name));
-  if (!assets.length) throw new Error('The archive inventory contains no hyperlink files.');
+  const captures = inventory.files.filter(({ name }) => pattern.test(name));
+  if (!captures.length) throw new Error('The archive inventory contains no hyperlink files.');
+  const companionNames = new Set(source.needsAccessibleTitles
+    ? captures.map(({ name }) => accessibilityName(name)) : []);
+  const assets = [...captures, ...inventory.files.filter(({ name }) => companionNames.has(name))];
   await rename(metadataPart, metadata);
 
   const pending = [];
@@ -48,7 +51,7 @@ async function fetchSource(source) {
     else pending.push({ name, file, part, size: Number(size) });
   }
 
-  console.log(`${source.label}: ${assets.length} snapshots listed; downloading ${pending.length}.`);
+  console.log(`${source.name}: ${captures.length} captures listed; downloading ${pending.length} files.`);
   const assetBase = /^ia\d+\.us\.archive\.org$/.test(inventory.d1) &&
     new RegExp(`^/\\d+/items/${item}$`).test(inventory.dir)
     ? `https://${inventory.d1}${inventory.dir}/`
@@ -65,21 +68,21 @@ async function fetchSource(source) {
       if (await hasSize(part, size)) await rename(part, file);
       else failed += 1;
     }
-    console.log(`${source.label}: processed ${start + batch.length} of ${pending.length} (${failed} failed).`);
+    console.log(`${source.name}: processed ${start + batch.length} of ${pending.length} (${failed} failed).`);
   }
   if (failed) process.exitCode = 1;
 }
 
 const requested = process.argv.slice(2);
 if (requested.some(id => !sources.some(source => source.id === id))) {
-  throw new Error('Specify nytimes, cnn, or foxnews; omit source names to fetch all three.');
+  throw new Error(`Specify one or more of ${sources.map(({ id }) => id).join(', ')}; omit IDs to fetch all.`);
 }
 await mkdir(archive, { recursive: true });
 for (const source of sources.filter(({ id }) => !requested.length || requested.includes(id))) {
   try {
     await fetchSource(source);
   } catch (error) {
-    console.error(`${source.label}: ${error.message}`);
+    console.error(`${source.name}: ${error.message}`);
     process.exitCode = 1;
   }
 }

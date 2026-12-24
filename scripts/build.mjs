@@ -1,11 +1,11 @@
-import { readFile, rename, writeFile } from 'node:fs/promises';
+import { copyFile, readFile, rename, writeFile } from 'node:fs/promises';
 import { archiveItem, sources } from './sources.mjs';
 
 const templateFile = new URL('./page.html', import.meta.url);
 const dataFile = new URL('../data/headlines.json', import.meta.url);
 const coverageFile = new URL('../data/coverage.json', import.meta.url);
-const outputFile = new URL('../index.html', import.meta.url);
-const temporaryFile = new URL(`../index.${process.pid}.tmp`, import.meta.url);
+const siteRoot = new URL('../', import.meta.url);
+const docs = new URL('docs/', siteRoot);
 const monthFormat = new Intl.DateTimeFormat('en', { month: 'long', timeZone: 'UTC' });
 const htmlEntities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
 
@@ -13,8 +13,16 @@ function escapeHtml(text) {
   return text.replace(/[&<>"]/g, character => htmlEntities[character]);
 }
 
+function renderHeadline(headline) {
+  // Keep closing quotes with the preceding character even during emergency wrapping.
+  return headline.split(/(\S\p{M}*['"’”»]+(?=$|[\s.,;:!?…\)\]]))/gu)
+    .map((part, index) => index % 2
+      ? `<span class="quoted-ending">${escapeHtml(part)}</span>` : escapeHtml(part))
+    .join('');
+}
+
 function validate(record, index) {
-  const { date, headline, url, outlet = 'nytimes' } = record ?? {};
+  const { date, headline, url, outlet } = record ?? {};
   const timestamp = typeof date === 'string' ? Date.parse(date) : NaN;
   const prefix = `Headline ${index + 1}`;
   if (!/^2026-\d{2}-\d{2}$/.test(date) || !Number.isFinite(timestamp) ||
@@ -45,8 +53,8 @@ function validate(record, index) {
 function renderFilters(headlines) {
   const activeSources = new Set(headlines.map(({ source }) => source.id));
   if (!activeSources.size) return '';
-  const filters = sources.filter(({ id }) => activeSources.has(id)).map(({ id, label }) =>
-    `      <label data-outlet="${id}"><input id="show-${id}" type="checkbox" checked> ${label}</label>`);
+  const filters = sources.filter(({ id }) => activeSources.has(id)).map(({ id, name }) =>
+    `      <label data-outlet="${id}"><input id="show-${id}" type="checkbox" checked> ${name}</label>`);
   return `    <fieldset class="outlet-filter">
       <legend class="visually-hidden">Show headlines from</legend>
 ${filters.join('\n')}
@@ -74,7 +82,7 @@ function render(template, headlines) {
     navigation.push(`<li ${filter}><a href="#${id}">${month}</a></li>`);
 
     const tiles = items.map(({ headline, url, source }) =>
-      `        <li data-outlet="${source.id}"><a href="${escapeHtml(url)}">${escapeHtml(headline)}<span class="visually-hidden"> (${source.name})</span></a></li>`);
+      `        <li data-outlet="${source.id}"><a href="${escapeHtml(url)}">${renderHeadline(headline)}<span class="visually-hidden"> (${source.name})</span></a></li>`);
     sections.push(`    <section ${filter} aria-labelledby="${id}">
       <h2 id="${id}">${month}</h2>
       <ul class="headlines" role="list">
@@ -115,9 +123,9 @@ function renderOutletCoverage(source, coverage) {
     return `        <tr><th scope="row">${month}</th><td>${total - missing.length} / ${total}</td><td>${gaps}</td></tr>`;
   });
   return `      <details class="outlet-coverage">
-        <summary>${source.label}: ${covered} of ${coverage.days.length} days through ${escapeHtml(coverage.through)}</summary>
-        <p><a href="https://archive.org/details/${archiveItem(source)}">View ${source.label} captures</a></p>
-        <table aria-label="${source.label} archive coverage by month">
+        <summary>${source.name}: ${covered} of ${coverage.days.length} days through ${escapeHtml(coverage.through)}</summary>
+        <p><a href="https://archive.org/details/${archiveItem(source)}">View ${source.name} captures</a></p>
+        <table aria-label="${source.name} archive coverage by month">
           <thead><tr><th scope="col">Month</th><th scope="col">Days covered</th><th scope="col">Days missing</th></tr></thead>
           <tbody>
 ${lines.join('\n')}
@@ -127,8 +135,8 @@ ${lines.join('\n')}
 }
 
 function renderCoverage(coverage) {
-  if (!coverage) return '';
-  const byOutlet = coverage.outlets ?? { nytimes: coverage };
+  if (!coverage?.outlets) return '';
+  const byOutlet = coverage.outlets;
   const details = sources.filter(source => byOutlet[source.id]).map(source =>
     renderOutletCoverage(source, byOutlet[source.id]));
   return `    <details class="coverage">
@@ -152,9 +160,15 @@ try {
   const headlines = records.map(validate).sort((a, b) => a.date.localeCompare(b.date));
   const { html, count } = render(template.replace('    <!-- ARCHIVE_COVERAGE -->',
     () => renderCoverage(coverage)), headlines);
-  await writeFile(temporaryFile, html, 'utf8');
-  await rename(temporaryFile, outputFile);
-  console.log(`Wrote index.html with ${count} headline(s).`);
+  for (const directory of [siteRoot, docs]) {
+    const temporaryFile = new URL(`index.${process.pid}.tmp`, directory);
+    await writeFile(temporaryFile, html, 'utf8');
+    await rename(temporaryFile, new URL('index.html', directory));
+  }
+  const temporaryStyles = new URL(`styles.${process.pid}.tmp`, docs);
+  await copyFile(new URL('styles.css', siteRoot), temporaryStyles);
+  await rename(temporaryStyles, new URL('styles.css', docs));
+  console.log(`Wrote index.html and docs/index.html with ${count} headline(s) and refreshed docs/styles.css.`);
 } catch (error) {
   console.error(`Could not build index.html: ${error.message}`);
   process.exitCode = 1;

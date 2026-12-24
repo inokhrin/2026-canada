@@ -1,7 +1,7 @@
 export const sources = [
-  { id: 'nytimes', label: 'NYT', name: 'The New York Times', domain: 'nytimes.com' },
-  { id: 'cnn', label: 'CNN', name: 'CNN', domain: 'cnn.com' },
-  { id: 'foxnews', label: 'Fox News', name: 'Fox News', domain: 'foxnews.com' },
+  { id: 'cbcnews', name: 'CBC News', domain: 'cbc.ca', needsAccessibleTitles: true },
+  { id: 'torontostar', name: 'Toronto Star', domain: 'thestar.com' },
+  { id: 'nationalpost', name: 'National Post', domain: 'nationalpost.com', needsAccessibleTitles: true },
 ];
 
 export const archive = new URL('../data/archive/', import.meta.url);
@@ -11,9 +11,13 @@ export function archiveItem(source) {
 }
 
 export function archiveInventory(source) {
-  return new URL(source.id === 'nytimes' ? 'metadata.json' : `${source.id}.metadata.json`, archive);
+  return new URL(`${source.id}.metadata.json`, archive);
 }
 
 export function capturePattern(source) {
   return new RegExp(`^${source.id}-(2026-\\d{2}-\\d{2})T[\\d:.+-]+\\.hyperlinks\\.json$`);
+}
+
+export function accessibilityName(capture) {
+  return capture.replace(/\.hyperlinks\.json$/, '.accessibility.json');
 }
