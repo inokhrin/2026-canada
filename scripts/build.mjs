@@ -8,6 +8,7 @@ const siteRoot = new URL('../', import.meta.url);
 const docs = new URL('docs/', siteRoot);
 const monthFormat = new Intl.DateTimeFormat('en', { month: 'long', timeZone: 'UTC' });
 const htmlEntities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
+const dailyOutletLimit = 3;
 
 function escapeHtml(text) {
   return text.replace(/[&<>"]/g, character => htmlEntities[character]);
@@ -22,7 +23,7 @@ function renderHeadline(headline) {
 }
 
 function validate(record, index) {
-  const { date, headline, url, outlet } = record ?? {};
+  const { date, headline, url, outlet, leadRank, kicker } = record ?? {};
   const timestamp = typeof date === 'string' ? Date.parse(date) : NaN;
   const prefix = `Headline ${index + 1}`;
   if (!/^2026-\d{2}-\d{2}$/.test(date) || !Number.isFinite(timestamp) ||
@@ -47,7 +48,31 @@ function validate(record, index) {
     headline: headline.trim(),
     url: articleUrl.href,
     articleKey: `${outlet}:${articleUrl.pathname.replace(/\/$/, '')}`,
+    leadRank: Number.isSafeInteger(leadRank) && leadRank > 0 ? leadRank : Number.MAX_SAFE_INTEGER,
+    isOpinion: /^\/opinion(?:\/|$)/i.test(articleUrl.pathname) ||
+      (outlet === 'cbcnews' && /^(?:opinion|first person)$/i.test(kicker)),
   };
+}
+
+function selectDailyHeadlines(headlines) {
+  const seen = new Set();
+  const byOutletDay = new Map();
+  for (const item of headlines) {
+    if (item.isOpinion || seen.has(item.articleKey)) continue;
+    seen.add(item.articleKey);
+
+    const key = `${item.date}:${item.source.id}`;
+    if (!byOutletDay.has(key)) byOutletDay.set(key, []);
+    byOutletDay.get(key).push(item);
+  }
+
+  const selected = new Set();
+  for (const items of byOutletDay.values()) {
+    // Stable sorting breaks equal ranks by capture order and supports older data without ranks.
+    items.sort((a, b) => a.leadRank - b.leadRank);
+    for (const item of items.slice(0, dailyOutletLimit)) selected.add(item);
+  }
+  return headlines.filter(item => selected.has(item));
 }
 
 function renderFilters(headlines) {
@@ -63,11 +88,7 @@ ${filters.join('\n')}
 
 function render(template, headlines) {
   const months = new Map();
-  const seen = new Set();
   for (const item of headlines) {
-    if (seen.has(item.articleKey)) continue;
-    seen.add(item.articleKey);
-
     const id = item.date.slice(0, 7);
     if (!months.has(id)) months.set(id, []);
     months.get(id).push(item);
@@ -101,7 +122,7 @@ ${tiles.join('\n')}
   return {
     html: template.replace('  <!-- HEADLINE_CONTROLS -->\n', () => controls)
       .replace('    <!-- HEADLINES -->', () => content),
-    count: seen.size,
+    count: headlines.length,
   };
 }
 
@@ -157,7 +178,7 @@ try {
   const records = JSON.parse(input);
   if (!Array.isArray(records)) throw new Error('data/headlines.json must contain an array.');
 
-  const headlines = records.map(validate).sort((a, b) => a.date.localeCompare(b.date));
+  const headlines = selectDailyHeadlines(records.map(validate).sort((a, b) => a.date.localeCompare(b.date)));
   const { html, count } = render(template.replace('    <!-- ARCHIVE_COVERAGE -->',
     () => renderCoverage(coverage)), headlines);
   for (const directory of [siteRoot, docs]) {

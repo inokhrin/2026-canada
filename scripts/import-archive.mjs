@@ -101,7 +101,7 @@ function cbcLeads(links, source, names) {
     if (article === hero) title = text;
     else if (featured) title = text.replace(/January 1, 1970$/, '').trim();
     else if (inFirstFeedRows) title = cbcFeedTitle(text, accessibleTitles, cbcPackageLabel.test(kicker));
-    if (title) leads.push({ ...article, headline: title });
+    if (title) leads.push({ ...article, headline: title, kicker });
   }
   return leads;
 }
@@ -233,13 +233,18 @@ async function importSource(source) {
     const leads = leadSelectors[source.id](links, source, names);
     if (!leads.length) continue;
     day.usable += 1;
-    for (const { headline, url, left, top } of leads) {
+    const captureArticles = new Set();
+    for (const { headline, url, left, top, kicker } of leads) {
       const path = new URL(url).pathname.replace(/\/$/, '');
       const articleKey = path.match(starArticle)?.[0] ?? path;
+      if (captureArticles.has(articleKey)) continue;
+      captureArticles.add(articleKey);
       if (!stories.has(articleKey)) {
         stories.set(articleKey, {
           outlet: source.id, date, headline, url, capture: archiveDownload + encodeURIComponent(name),
           position: { left: Math.round(left), top: Math.round(top) },
+          leadRank: captureArticles.size,
+          ...(kicker && { kicker }),
         });
       }
     }

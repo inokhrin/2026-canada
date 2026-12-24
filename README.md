@@ -8,7 +8,9 @@ This is an index of lead stories on the **online** homepages, not a list of ever
 
 The importer uses archived link text and desktop coordinates to identify prominent stories. It selects CBC's featured stories and upper news feed, the Star's lead package, and the Post's main story block rather than its promotional strip. Layout rules account for both newspapers' redesigns and were spot-checked against archived screenshots. CBC News and National Post also use the matching accessibility captures to help separate titles from summaries; combined links are skipped when the title cannot be isolated. These are layout heuristics, not editorial rankings supplied by the outlets or a manual review of every story.
 
-Each article appears once per outlet, with the wording and local calendar date of its first qualifying capture, not necessarily its publication date. [data/headlines.json](./data/headlines.json) preserves the outlet, capture URL, and headline coordinates. [data/coverage.json](./data/coverage.json) records how many files were listed, read, and yielded lead headlines on each day for each outlet. The page reports dates with no usable capture; even a covered day does not record every homepage change.
+The page shows up to three distinct stories per outlet per local calendar day. It excludes articles in the newspapers’ opinion sections and CBC stories labelled Opinion or First Person. It selects the highest-ranked candidates in their first qualifying captures, breaking ties by capture order. Each article appears at most once per outlet, with the wording and date of that capture, not necessarily its publication date.
+
+[data/headlines.json](./data/headlines.json) preserves all imported candidates, including ones not displayed, with their outlet, capture URL, headline coordinates, position in the importer’s lead list, and CBC kicker when available. [data/coverage.json](./data/coverage.json) records how many files were listed, read, and yielded lead candidates on each day for each outlet. The page reports dates with no usable capture; even a covered day does not record every homepage change.
 
 ## Build
 
